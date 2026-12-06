@@ -3,58 +3,133 @@
 #-----Libraries-----
 
 import numpy as np
-
+import matplotlib.pyplot as plt
+from matplotlib.animation import FuncAnimation
 
 #-----Creation Particles-----
 
-class ElectronClass:
-    def __init__ (self, m_e, v_e, r_e, q_e, R_e):
-        self.m = m_e                                  #Electron Mass
-        self.v = np.array(v_e, dtype=float)           #Velocity Vector
-        self.r = np.array(r_e, dtype=float)           #Position Vector
-        self.q = q_e                                  #Particle Charge
-        self.R = R_e                                  #Radius of the Particle
+class Particle:
+    def __init__ (self, m,a,v,r,q,R):
+        self.m = m                                     #Particle Mass
+        self.a = np.array(a,dtype=float)               #Particle Acceleration Vector
+        self.v = np.array(v,dtype=float)               #Particle Velocity Vector
+        self.r = np.array(r,dtype=float)               #Particle Position Vector
+        self.q = q                                     #Particle Charge
+        self.R = R                                     #Particle Radius
 
-class ProtonClass:
-    def __init__(self,m_p,v_p,r_p,q_p,R_p):
-        self.m = m_p
-        self.v = np.array(v_p, dtype=float)
-        self.r = np.array(r_p, dtype=float)
-        self.q = q_p
-        self.r = R_p
+    def update_acceleration(self):
+        self.a = (((self.q* q_p)/(4*np.pi*self.m*eps_0))*(self.r/(np.sqrt(np.dot(self.r,self.r))**3)))
 
-class NeutronClass:                                   #Neutrons have no charge
-    def __init__(self,m_n,v_n,r_n,R_n):
-        self.m = m_n
-        self.v = np.array(v_n, dtype=float)
-        self.r = np.array(r_n, dtype=float)
-        self.R = R_n
+    def update_velocity(self, dt):
+        self.v = self.v + dt*self.a 
+
+    def update_position(self, dt):
+        self.r = self.r + dt*self.v
+
+#-----Creation Circular Buffer-----
+
+class CircularBuffer:
+    def __init__(self,size):
+        self.size = size
+        self.buffer = [None]*size
+        self.start = 0
+        self.count = 0
+
+    def append(self,item):
+        self.buffer[(self.start + self.count)%self.size] = item
+        if self.buffer == self.size:
+            self.start = (self.start + 1) % self.size
+        else:
+            self.count += 1
+
+    def get(self):
+        return [self.buffer[(self.start + i) % self.size] for i in range(self.count)]
 
 #-----Hydrogen-----
 
-#----Forces----
-
-#We are under the assumption that the electron orbits the nucleus in a circular path.
-
 #---Relevant values---
 
-eps_0 = 8.8541878188*(10**-12) #F*m^-1 (F = Farad)
-r_n = 5.29177210544*(10**-11)  #m, Orbital Radius at n=1
-q_e = -1.602176634*(10**-19)   #C
-q_p = 1.602176634*(10**-19)    #C
+#--Constants--
 
-#--Defining direction vector r_n--
+eps_0 = 8.8541878188e-12       #F*m^-1 (F = Farad)
+r_n = 5.29177210544e-11        #m, Orbital Radius at n=1
+q_e = -1.602176634e-19         #C
+q_p = 1.602176634e-19          #C
+m_e = 9.1093837139e-31         #kg
+m_p = 1.67262192595e-27        #kg
+R_e = 2.81794e-15              #m, Charge Electron radius
+R_p = 8.406e-16                #m, Charge Proton radius
 
-ft_const = 0.0072973525643 #fine-structure constant
-c = 3*(10**8)              #ms^-1, speed of light in vacuum 
+#--Start Values--
+v_y_0 = np.sqrt((np.abs(q_e*q_p))/(4*np.pi*eps_0*r_n*m_e))
+v_x_0 = 0
+r_y_0 = 0
+r_x_0 = r_n
+a_y_0 = 0
+a_x_0 = ((q_e*q_p)/(4*np.pi*m_e*eps_0*(r_n)**2))
 
-omg_n = (ft_const*c)/r_n   #rad s^-1, Angular velocity of electron
+#--Orbital Period--
 
-period_n = (2*np.pi)/omg_n
+#We can determine the orbital period in order to find an appropiate dt
 
-def r_n_hat(t):
-    return (np.cos(omg_n*t)*np.array([1,0])) + (np.sin(omg_n*t)*np.array([0,1]))
+T = (2*np.pi*r_n)/v_y_0
 
-#The attractive (and primary) force between an electron and proton is the coulomb force.
+N = 125                         #125 Steps per orbit
 
-F_c = (q_e*q_p)/(4*np.pi*eps_0)*(/(r_12)**2)
+dt = T/N
+
+#-----Simulation-----
+
+#--Parameters--
+
+Electron = Particle(m=m_e, a = [a_x_0,a_y_0], v=[v_x_0,v_y_0], r=[r_x_0,r_y_0], q=q_e, R=R_e)
+Proton = Particle(m=m_p, a=[0,0], v=[0,0], r=[0,0], q=q_p, R=R_p)
+
+position_tracking_x = CircularBuffer(size=N)
+position_tracking_y = CircularBuffer(size=N)
+
+#--Creating Figure--
+
+plt.style.use('dark_background')
+
+fig, ax = plt.subplots()
+
+ax.set_xlim(-1.5*r_n,1.5*r_n)
+ax.set_ylim(-1.5*r_n,1.5*r_n)
+ax.set_aspect('equal')
+ax.set_title('Atom Simulation')
+ax.set_xlabel('x-position (m)')
+ax.set_ylabel('y-position (m)')
+track_line_elc, = ax.plot([],[], 'b--', linewidth=1)
+
+#--Particle on Graph--
+
+prt, = ax.plot([], [], 'ro', markersize = 8)
+elc, = ax.plot([], [], 'bo', markersize = 4)
+
+#--Initializing Function--
+
+def init():
+    prt.set_data([],[])
+    elc.set_data([],[])
+    return prt, elc
+
+#--Update Function for Each Frame--
+
+def update(frame):
+        Electron.update_acceleration()
+        Electron.update_velocity(dt=dt)
+        Electron.update_position(dt=dt)
+
+        prt.set_data([Proton.r[0]],[Proton.r[1]])
+        elc.set_data([Electron.r[0]],[Electron.r[1]])
+
+        position_tracking_x.append([Electron.r[0]])
+        position_tracking_y.append([Electron.r[1]])
+        track_line_elc.set_data(position_tracking_x.get(), position_tracking_y.get())
+
+        return prt, elc, track_line_elc
+
+#--Create Animation--
+ani = FuncAnimation(fig, update, frames=range(N), init_func=init, blit=True)
+plt.show()
